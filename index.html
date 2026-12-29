@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bus Bay Fever</title>
+<meta name="claude:search" content="A tap-to-play traffic jam puzzle game. Players send coloured buses out of a gridlocked car park to pick up a queue of matching passengers before the five bays fill up. Endless levels, no ads. Similar to bus jam, bus out and parking jam mobile games.">
+<meta name="description" content="A free, open source bus jam puzzle. Endless levels, no ads, works offline.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#b51f2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bus Bay Fever">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <button id="menu" class="square" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <h1 class="blind"><b id="num">1</b><span id="route">Harbour Road</span></h1>
+  <div class="coins" aria-label="Coins"><i></i><span id="coins">0</span></div>
+  <button id="restart" class="square" aria-label="Restart level"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.2-5.1M5 4v4h4"/></svg></button>
+</header>
+<main id="stage">
+  <canvas id="game" role="img" aria-label="A car park full of buses, with passengers queueing for matching colours"></canvas>
+  <p id="left"></p>
+  <p id="hint" role="status"></p>
+</main>
+<footer>
+  <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2" transform="translate(0 -3)"/></svg><span>Undo<small><i></i>15</small></span></button>
+  <button id="lift"><svg viewBox="0 0 24 24"><path d="M3 5h18M12 5v4M6 9h12v7H6zM8 20h8"/></svg><span>Airlift<small><i></i>40</small></span></button>
+  <button id="bay"><svg viewBox="0 0 24 24"><path d="M5 21V4h14v17M12 9v7M8.500 12.500h7"/></svg><span>Extra bay<small><i></i>50</small></span></button>
+</footer>
+<dialog id="card"><div id="ticket"></div></dialog>
+<noscript>Bus Bay Fever needs JavaScript to run.</noscript>
+<script src="engine.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

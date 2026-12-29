@@ -1,0 +1,16 @@
+{
+  "name": "Bus Bay Fever",
+  "short_name": "Bus Bay Fever",
+  "description": "A free, open source bus jam puzzle. Endless levels, no ads.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#b51f2b",
+  "theme_color": "#b51f2b",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
