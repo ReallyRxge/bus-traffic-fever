@@ -46,9 +46,10 @@ const buzz = ms => { if (navigator.vibrate) navigator.vibrate(ms); };
 // ---------- game state ----------
 let G;            // the level being played
 let lifting = false;
+let result = () => {}; // reopens the win or stuck ticket
 let view = { k: 1, ox: 0, oy: 0, w: 0, h: 0 };
 
-function start(n) {
+function start(n, run) {
   const level = E.generate(n);
   G = {
     level, over: false, paid: false, bayCount: E.BAYS, seq: 0, clock: 0, timer: 0.4,
@@ -56,8 +57,9 @@ function start(n) {
     bays: [], leaving: [], walkers: [], bits: [], history: [],
     queue: level.queue.map((c, i) => ({ c, at: i + 3, skin: (i * 7 + n) % 5 })),
   };
+  if (run) restore(run);
   save.level = n; save.best = Math.max(save.best, n); store();
-  lifting = false;
+  lifting = false; result = () => {};
   $('num').textContent = n;
   $('route').textContent = NAMES[(n - 1) % NAMES.length];
   say(({
@@ -66,8 +68,44 @@ function start(n) {
     3: 'If all five bays fill up and nobody can board, you are stuck.',
     12: 'Grey buses show their colour once their way out is clear.',
   })[n] || ['', 'Hard route', 'Rush hour: very hard route'][level.tier], n <= 3 || n === 12 ? 0 : 2200);
+  if (!run) keepGame();
   hud(); paintGround(); wake();
 }
+
+// ---------- keeping a half-played level ----------
+// Saved whenever the board goes still or the app is hidden, so closing it or updating loses nothing.
+const RUN = KEY + '-run';
+function snapshot() {
+  return {
+    lot: G.lot.map(v => ({ ...v, bump: null, shake: 0 })),
+    bays: Array.from(G.bays, b => b && b.filled < b.cap ? { ...b, path: null } : null),
+    queue: G.queue.map(p => ({ ...p })),
+  };
+}
+// Anything that was still driving when the snapshot was taken is put straight in its bay.
+function restoreBoard(s) {
+  G.lot = s.lot;
+  G.queue = s.queue;
+  G.queue.forEach((p, i) => { p.at = i; });
+  G.bays = s.bays.map(b => b && { ...b, state: 'bay', shown: b.filled, path: null });
+  G.leaving = []; G.walkers = []; G.timer = 0.3; G.over = false;
+}
+function keepGame() {
+  try {
+    if (!G.queue.length) return localStorage.removeItem(RUN);
+    localStorage.setItem(RUN, JSON.stringify({ n: G.level.n, bayCount: G.bayCount, seq: G.seq, board: snapshot(), history: G.history.slice(-5) }));
+  } catch { /* no storage: the level restarts next time */ }
+}
+function restore(run) {
+  restoreBoard(run.board);
+  G.bayCount = run.bayCount; G.seq = run.seq; G.history = run.history;
+}
+function savedGame() {
+  try { const run = JSON.parse(localStorage.getItem(RUN)); return run && run.n === save.level && run.board.queue.length ? run : null; } catch { return null; }
+}
+const canReload = () => !G.moving && !card.open && !lifting && !G.over;
+addEventListener('pagehide', keepGame);
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepGame(); });
 
 let sayTimer;
 function say(text, ms = 0) {
@@ -88,23 +126,12 @@ function hud() {
 const bayX = i => 11 + 27 + i * 54;
 const freeBay = () => { for (let i = 0; i < G.bayCount; i++) if (!G.bays[i]) return i; return -1; };
 
-function remember() {
-  G.history.push({
-    lot: G.lot.map(v => ({ ...v, bump: null, shake: 0 })),
-    bays: Array.from(G.bays, b => b && b.filled < b.cap ? { ...b } : null),
-    queue: G.queue.map(p => ({ ...p })),
-  });
-}
+const remember = () => G.history.push(snapshot());
 
 function undo() {
   const s = G.history.pop();
   if (!s) return;
-  G.lot = s.lot;
-  G.queue = s.queue;
-  G.queue.forEach((p, i) => { p.at = i; });
-  // Anything that was still driving when the snapshot was taken is put straight in its bay.
-  G.bays = s.bays.map(b => b && { ...b, state: 'bay', shown: b.filled, path: null });
-  G.leaving = []; G.walkers = []; G.timer = 0.3; G.over = false;
+  restoreBoard(s);
   hud(); wake();
 }
 
@@ -234,7 +261,15 @@ function update(dt) {
   }
   for (const c of G.bits) { c.x += c.vx * dt; c.y += c.vy * dt; c.vy += 420 * dt; c.r += c.vr * dt; }
   G.bits = G.bits.filter(c => c.y < H + 60);
-  return busy || G.bits.length > 0 || pointing();
+  const was = G.moving;
+  G.moving = busy || G.bits.length > 0;
+  if (was && !G.moving) settled();
+  return G.moving || pointing();
+}
+
+function settled() {
+  if (!G.over) keepGame();
+  if (window.applyUpdate) applyUpdate();
 }
 
 function depart(b) {
@@ -488,69 +523,82 @@ $('lift').onclick = () => {
 };
 $('restart').onclick = () => start(G.level.n);
 $('menu').onclick = showMenu;
+$('routes').onclick = () => { if (!G.over) showLevels(); };
 
 // ---------- tickets ----------
 const card = $('card'), ticket = $('ticket');
 let locked = false; // win and stuck tickets need a choice
 function open(html, actions, lock = false) {
   locked = lock;
-  ticket.innerHTML = html;
+  ticket.innerHTML = html + (lock ? '' : '<button class="shut" data-do="back" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>');
   ticket.querySelectorAll('[data-do]').forEach(b => { b.onclick = () => actions[b.dataset.do](b); });
   if (!card.open) card.showModal();
   ticket.scrollTop = 0;
 }
 const close = () => { if (card.open) card.close(); };
+card.addEventListener('close', () => { if (G.over) result(); else if (window.applyUpdate) applyUpdate(); });
 card.addEventListener('cancel', e => { if (locked) e.preventDefault(); });
 card.addEventListener('click', e => { if (e.target === card && !locked) close(); });
 
 function won() {
-  if (G.paid) return;
+  if (G.paid || !G.over) return;
   G.paid = true;
   const n = G.level.n, first = n >= save.best, pay = first ? [20, 40, 70][G.level.tier] : 5;
   save.coins += pay; save.best = Math.max(save.best, n + 1); save.level = n + 1; store();
-  sfx.win(); hud(); say('');
+  keepGame(); sfx.win(); hud(); say('');
   if (!calm) {
     for (let i = 0; i < 90; i++) G.bits.push({ x: Math.random() * W, y: -Math.random() * 160 - 10, vx: Math.random() * 60 - 30, vy: Math.random() * 120, r: Math.random() * 6, vr: Math.random() * 10 - 5, f: COLOURS[i % 9] });
     wake();
   }
-  open(`<h2>Everyone’s aboard!</h2><p>Route ${n}, ${NAMES[(n - 1) % NAMES.length]}, is clear.</p><p class="fare"><i></i>+${pay} coins</p>
-    <button class="go main" data-do="next">Next route</button><button class="go" data-do="again">Play this one again</button>`,
-    { next: () => { close(); start(n + 1); }, again: () => { close(); start(n); } }, true);
+  result = () => open(`<h2>Everyone’s aboard!</h2><p>Route ${n}, ${NAMES[(n - 1) % NAMES.length]}, is clear.</p><p class="fare"><i></i>+${pay} coins</p>
+    <button class="go main" data-do="next">Next route</button><div class="pair"><button class="go" data-do="again">Play again</button><button class="go" data-do="levels">All routes</button></div>`,
+    { next: () => { close(); start(n + 1); }, again: () => { close(); start(n); }, levels: () => showLevels() }, true);
+  result();
 }
 
 function showLost() {
   if (!G.over) return;
+  result = showLost;
   const can = p => save.coins >= p ? '' : 'disabled';
   open(`<h2>Bays are jammed</h2><p>Nobody at the front of the queue can board. You have ${save.coins} coins.</p>
     <button class="go main" data-do="retry">Try again, free</button>
     <button class="go" data-do="undo" ${can(PRICE.undo)}>Undo last bus <i></i>${PRICE.undo}</button>
-    ${G.bayCount < E.MAX_BAYS ? `<button class="go" data-do="bay" ${can(PRICE.bay)}>Open another bay <i></i>${PRICE.bay}</button>` : ''}`,
-    { retry: () => { close(); start(G.level.n); }, undo: () => { close(); buyUndo(); }, bay: () => { close(); buyBay(); } }, true);
+    ${G.bayCount < E.MAX_BAYS ? `<button class="go" data-do="bay" ${can(PRICE.bay)}>Open another bay <i></i>${PRICE.bay}</button>` : ''}
+    <button class="go" data-do="levels">All routes</button>`,
+    { retry: () => { close(); start(G.level.n); }, undo: () => { close(); buyUndo(); }, bay: () => { close(); buyBay(); }, levels: () => showLevels() }, true);
 }
 
 function showMenu() {
   if (G.over) return;
+  const n = G.level.n;
   const row = (key, name) => `<button class="row" data-do="${key}" aria-pressed="${save[key]}">${name}<em>${save[key] ? 'On' : 'Off'}</em></button>`;
   const flip = key => () => { save[key] = !save[key]; store(); draw(); showMenu(); };
   open(`<h2>Bus Bay Fever</h2><p>Send buses to the bays so the queue can board matching colours. If the bays fill up and nobody can board, you’re stuck.</p>
     ${row('sound', 'Sound')}${row('symbols', 'Letters on colours')}
-    <button class="go" data-do="levels">All routes</button><button class="go main" data-do="back">Keep playing</button>`,
-    { sound: flip('sound'), symbols: flip('symbols'), levels: () => showLevels(Math.floor((G.level.n - 1) / 25)), back: close });
+    <button class="go main" data-do="back">Keep playing</button>
+    <div class="pair"><button class="go" data-do="prev" ${n > 1 ? '' : 'disabled'}>‹ Route ${Math.max(1, n - 1)}</button><button class="go" data-do="next" ${n < save.best ? '' : 'disabled'}>Route ${n + 1} ›</button>
+    <button class="go" data-do="levels">All routes</button><button class="go" data-do="again">Restart</button></div>`,
+    { sound: flip('sound'), symbols: flip('symbols'), levels: () => showLevels(), back: close,
+      prev: () => { close(); start(n - 1); }, next: () => { close(); start(n + 1); }, again: () => { close(); start(n); } });
 }
 
-function showLevels(page) {
+function showLevels(page = Math.floor((G.level.n - 1) / 25)) {
+  const back = () => G.over ? result() : close(), here = save.best === G.level.n;
   const cells = Array.from({ length: 25 }, (_, i) => page * 25 + i + 1).map(n =>
     `<button data-do="go" data-n="${n}" class="${n === G.level.n ? 'now' : ['', 'hard', 'super'][E.tier(n)]}" ${n > save.best ? 'disabled' : ''}>${n}</button>`).join('');
   open(`<h2>All routes</h2><p>Orange is hard, pink is very hard. There’s no last one.</p>
     <div class="levels">${cells}</div>
     <div class="pager"><button data-do="prev" aria-label="Earlier routes" ${page ? '' : 'disabled'}>‹</button>${page * 25 + 1} to ${page * 25 + 25}<button data-do="next" aria-label="Later routes" ${(page + 1) * 25 < save.best ? '' : 'disabled'}>›</button></div>
-    <button class="go main" data-do="back">Back to the game</button>`,
-    { go: b => { close(); start(+b.dataset.n); }, prev: () => showLevels(page - 1), next: () => showLevels(page + 1), back: close });
+    <button class="go main" data-do="newest">${here ? 'Back to the game' : 'Go to route ' + save.best}</button>`,
+    { go: b => { const n = +b.dataset.n; if (n === G.level.n && !G.over) return close(); close(); start(n); }, prev: () => showLevels(page - 1), next: () => showLevels(page + 1), newest: () => here ? back() : (close(), start(save.best)), back });
 }
 
 // ---------- go ----------
-start(save.level);
+start(save.level, savedGame());
 resize();
+try {
+  if (sessionStorage.getItem('updated')) { sessionStorage.removeItem('updated'); say('Updated to the newest version', 2500); }
+} catch { /* no storage */ }
 new ResizeObserver(resize).observe($('stage'));
 if (document.fonts) document.fonts.ready.then(() => { paintGround(); draw(); });
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
